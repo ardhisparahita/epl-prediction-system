@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -385,6 +386,191 @@ func TestPredictRejectsOversizedResponse(t *testing.T) {
 	}
 
 	if !strings.Contains(err.Error(), "exceeds maximum allowed size") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestGetEvaluationSuccess(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Errorf("expected GET, got %s", r.Method)
+			}
+
+			if r.URL.Path != evaluationEndpoint {
+				t.Errorf("unexpected path: %s", r.URL.Path)
+			}
+
+			if r.Header.Get("Accept") != "application/json" {
+				t.Errorf("unexpected Accept header")
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+
+			_, _ = fmt.Fprint(w, `{
+				"metadata": {
+					"evaluation_season": "2025/2026",
+					"train_rows": 2226,
+					"validation_rows": 377,
+					"test_rows": 377,
+					"live_completed_rows_excluded": 55,
+					"feature_count": 12,
+					"feature_columns": ["H_gf_5"],
+					"production_model_version": "epl-result-live-2026-2027-v1",
+					"class_labels": ["H", "D", "A"]
+				},
+				"metrics": [{
+					"model": "Logistic Regression",
+					"accuracy": 0.408488,
+					"macro_precision": 0.385227,
+					"macro_recall": 0.393850,
+					"macro_f1": 0.385866,
+					"log_loss": 1.208618
+				}],
+				"confusion_matrices": {
+					"logistic_regression": {
+						"labels": ["H", "D", "A"],
+						"matrix": [[75,37,47],[42,20,42],[26,29,59]]
+					},
+					"random_forest": {
+						"labels": ["H", "D", "A"],
+						"matrix": [[68,49,42],[38,25,41],[25,31,58]]
+					}
+				},
+				"logistic_regression_coefficients": [{
+					"feature": "H_gf_5",
+					"class_a": -0.0319,
+					"class_d": -0.0029,
+					"class_h": 0.0348
+				}]
+			}`)
+		},
+	))
+	defer server.Close()
+
+	mlClient, err := NewMLClient(server.URL, 5*time.Second)
+	if err != nil {
+		t.Fatalf("failed to create ML client: %v", err)
+	}
+
+	result, err := mlClient.GetEvaluation(context.Background())
+	if err != nil {
+		t.Fatalf("failed to get evaluation: %v", err)
+	}
+
+	if result.Metadata.TestRows != 377 {
+		t.Errorf("expected 377 test rows, got %d", result.Metadata.TestRows)
+	}
+
+	if len(result.Metrics) != 1 {
+		t.Fatalf("expected 1 metric, got %d", len(result.Metrics))
+	}
+
+	if result.Metrics[0].Model != "Logistic Regression" {
+		t.Errorf("unexpected model: %s", result.Metrics[0].Model)
+	}
+
+	if result.ConfusionMatrices.LogisticRegression.Matrix[0][0] != 75 {
+		t.Error("unexpected Logistic Regression confusion matrix")
+	}
+
+	if len(result.LogisticRegressionCoefficients) != 1 {
+		t.Errorf("expected 1 coefficient, got %d",
+			len(result.LogisticRegressionCoefficients))
+	}
+}
+
+func TestGetFeatureImportanceSuccess(t *testing.T) {
+	expectedImage := []byte("\x89PNG\r\n\x1a\nfeature-importance")
+
+	server := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Errorf("expected GET, got %s", r.Method)
+			}
+
+			if r.URL.Path != featureImportanceEndpoint {
+				t.Errorf("unexpected path: %s", r.URL.Path)
+			}
+
+			if r.Header.Get("Accept") != "image/png" {
+				t.Errorf("unexpected Accept header")
+			}
+
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(expectedImage)
+		},
+	))
+	defer server.Close()
+
+	mlClient, err := NewMLClient(server.URL, 5*time.Second)
+	if err != nil {
+		t.Fatalf("failed to create ML client: %v", err)
+	}
+
+	result, err := mlClient.GetFeatureImportance(context.Background())
+	if err != nil {
+		t.Fatalf("failed to get feature importance: %v", err)
+	}
+
+	if !bytes.Equal(result, expectedImage) {
+		t.Error("feature importance image content does not match")
+	}
+}
+
+func TestGetEvaluationHandlesHTTPError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+
+			_, _ = fmt.Fprint(w, `{
+				"detail": "Evaluation reports are unavailable"
+			}`)
+		},
+	))
+	defer server.Close()
+
+	mlClient, err := NewMLClient(server.URL, 5*time.Second)
+	if err != nil {
+		t.Fatalf("failed to create ML client: %v", err)
+	}
+
+	_, err = mlClient.GetEvaluation(context.Background())
+	if err == nil {
+		t.Fatal("expected HTTP error, got nil")
+	}
+
+	var httpErr *HTTPError
+	if !errors.As(err, &httpErr) {
+		t.Fatalf("expected HTTPError, got %T", err)
+	}
+
+	if httpErr.StatusCode != http.StatusInternalServerError {
+		t.Errorf("expected HTTP 500, got %d", httpErr.StatusCode)
+	}
+}
+
+func TestGetFeatureImportanceRejectsInvalidContentType(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{}`)
+		},
+	))
+	defer server.Close()
+
+	mlClient, err := NewMLClient(server.URL, 5*time.Second)
+	if err != nil {
+		t.Fatalf("failed to create ML client: %v", err)
+	}
+
+	_, err = mlClient.GetFeatureImportance(context.Background())
+	if err == nil {
+		t.Fatal("expected content type error, got nil")
+	}
+
+	if !strings.Contains(err.Error(), "unexpected feature importance content type") {
 		t.Errorf("unexpected error: %v", err)
 	}
 }

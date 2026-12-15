@@ -12,6 +12,7 @@ func SetupRoutes(
 	db *gorm.DB,
 	predictionService *service.PredictionService,
 	matchService *service.MatchService,
+	evaluationProvider handler.EvaluationProvider,
 ) {
 	api := app.Group("/api/v1")
 
@@ -26,4 +27,9 @@ func SetupRoutes(
 	// Match history endpoint.
 	matchHandler := handler.NewMatchHandler(matchService)
 	api.Get("/matches", matchHandler.List)
+
+	// Model evaluation endpoints.
+	evaluationHandler := handler.NewEvaluationHandler(evaluationProvider)
+	api.Get("/evaluation", evaluationHandler.GetReport)
+	api.Get("/evaluation/feature-importance", evaluationHandler.GetFeatureImportance)
 }

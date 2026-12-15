@@ -85,6 +85,7 @@ func run() error {
 		db,
 		predictionService,
 		matchService,
+		mlClient,
 	)
 
 	log.Printf(

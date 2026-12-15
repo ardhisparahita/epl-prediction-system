@@ -3,6 +3,7 @@ import MainLayout from "./layouts/MainLayout";
 import DashboardPage from "./pages/DashboardPage";
 import PredictionsPage from "./pages/PredictionsPage";
 import MatchHistoryPage from "./pages/MatchHistoryPage";
+import ModelEvaluationPage from "./pages/ModelEvaluationPage";
 
 function PlaceholderPage({ title }: { title: string }) {
   return (
@@ -26,10 +27,7 @@ function App() {
 
           <Route path="matches" element={<MatchHistoryPage />} />
 
-          <Route
-            path="evaluation"
-            element={<PlaceholderPage title="Model Evaluation" />}
-          />
+          <Route path="evaluation" element={<ModelEvaluationPage />} /> 
         </Route>
       </Routes>
     </BrowserRouter>

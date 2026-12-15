@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	predictionEndpoint = "/api/v1/predictions"
-	maxResponseSize    = 1 << 20 // 1 MB
+	predictionEndpoint        = "/api/v1/predictions"
+	evaluationEndpoint        = "/api/v1/evaluation"
+	featureImportanceEndpoint = evaluationEndpoint + "/feature-importance"
+	maxResponseSize           = 1 << 20 // 1 MB
 )
 
 // MLClient handles communication with the Python ML Service.
@@ -174,4 +176,140 @@ func (c *MLClient) Predict(
 	}
 
 	return result, nil
+}
+
+// GetEvaluation retrieves the model evaluation report.
+func (c *MLClient) GetEvaluation(
+	ctx context.Context,
+) (dto.EvaluationResponse, error) {
+	var result dto.EvaluationResponse
+
+	responseBody, _, err := c.get(
+		ctx,
+		evaluationEndpoint,
+		"application/json",
+	)
+	if err != nil {
+		return result, err
+	}
+
+	if err := json.Unmarshal(responseBody, &result); err != nil {
+		return result, fmt.Errorf(
+			"failed to decode evaluation response: %w",
+			err,
+		)
+	}
+
+	return result, nil
+}
+
+// GetFeatureImportance retrieves the Random Forest feature importance image.
+func (c *MLClient) GetFeatureImportance(
+	ctx context.Context,
+) ([]byte, error) {
+	responseBody, headers, err := c.get(
+		ctx,
+		featureImportanceEndpoint,
+		"image/png",
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if !strings.HasPrefix(
+		strings.ToLower(headers.Get("Content-Type")),
+		"image/png",
+	) {
+		return nil, fmt.Errorf(
+			"unexpected feature importance content type: %s",
+			headers.Get("Content-Type"),
+		)
+	}
+
+	return responseBody, nil
+}
+
+// get performs a GET request to the Python ML Service.
+func (c *MLClient) get(
+	ctx context.Context,
+	endpoint string,
+	accept string,
+) ([]byte, http.Header, error) {
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		c.baseURL+endpoint,
+		nil,
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf(
+			"failed to create ML service request: %w",
+			err,
+		)
+	}
+
+	req.Header.Set("Accept", accept)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf(
+			"failed to communicate with ML service: %w",
+			err,
+		)
+	}
+	defer resp.Body.Close()
+
+	responseBody, err := io.ReadAll(
+		io.LimitReader(resp.Body, maxResponseSize+1),
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf(
+			"failed to read ML service response: %w",
+			err,
+		)
+	}
+
+	if len(responseBody) > maxResponseSize {
+		return nil, nil, fmt.Errorf(
+			"ML service response exceeds maximum allowed size",
+		)
+	}
+
+	if resp.StatusCode < http.StatusOK ||
+		resp.StatusCode >= http.StatusMultipleChoices {
+		return nil, nil, parseHTTPError(
+			resp.StatusCode,
+			responseBody,
+		)
+	}
+
+	return responseBody, resp.Header, nil
+}
+
+// parseHTTPError converts an ML Service error response into HTTPError.
+func parseHTTPError(
+	statusCode int,
+	responseBody []byte,
+) *HTTPError {
+	message := strings.TrimSpace(string(responseBody))
+
+	var apiError dto.MLServiceError
+
+	if err := json.Unmarshal(responseBody, &apiError); err == nil &&
+		apiError.Detail != nil {
+		if detail, ok := apiError.Detail.(string); ok {
+			message = detail
+		} else if detail, err := json.Marshal(apiError.Detail); err == nil {
+			message = string(detail)
+		}
+	}
+
+	if message == "" {
+		message = http.StatusText(statusCode)
+	}
+
+	return &HTTPError{
+		StatusCode: statusCode,
+		Body:       message,
+	}
 }

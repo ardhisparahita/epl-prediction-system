@@ -4,11 +4,13 @@ from fastapi import FastAPI
 
 from app.api.routes.health import router as health_router
 from app.api.routes.prediction import router as prediction_router
+from app.api.routes.evaluation import router as evaluation_router
 
 from app.ml.model_loader import load_artifacts
 
 from app.services.feature_service import FeatureService
 from app.services.prediction_service import PredictionService
+from app.services.evaluation_service import EvaluationService
 
 
 @asynccontextmanager
@@ -33,9 +35,14 @@ async def lifespan(app: FastAPI):
         feature_service=feature_service,
     )
 
+    # Initialize evaluation service.
+    evaluation_service = EvaluationService()
+
+    # Store application services.
     app.state.artifacts = artifacts
     app.state.feature_service = feature_service
     app.state.prediction_service = prediction_service
+    app.state.evaluation_service = evaluation_service
 
     print("EPL ML Service initialized")
     print("Model version:", artifacts.metadata["model_version"])
@@ -63,4 +70,10 @@ app.include_router(health_router)
 app.include_router(
     prediction_router,
     prefix="/api/v1/predictions",
+)
+
+# Evaluation endpoints.
+app.include_router(
+    evaluation_router,
+    prefix="/api/v1/evaluation",
 )
