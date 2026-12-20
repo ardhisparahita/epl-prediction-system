@@ -2,6 +2,8 @@ package routes
 
 import (
 	"github.com/ardhisparahita/epl-prediction-system/backend/internal/handler"
+	"github.com/ardhisparahita/epl-prediction-system/backend/internal/middleware"
+	"github.com/ardhisparahita/epl-prediction-system/backend/internal/security"
 	"github.com/ardhisparahita/epl-prediction-system/backend/internal/service"
 	"github.com/gofiber/fiber/v3"
 	"gorm.io/gorm"
@@ -12,9 +14,31 @@ func SetupRoutes(
 	db *gorm.DB,
 	predictionService *service.PredictionService,
 	matchService *service.MatchService,
+	authService *service.AuthService,
+	jwtManager *security.JWTManager,
+	userRepository middleware.AdminUserRepository,
 	evaluationProvider handler.EvaluationProvider,
 ) {
 	api := app.Group("/api/v1")
+
+	// Authentication endpoints.
+	authHandler := handler.NewAuthHandler(authService)
+	api.Post("/auth/login", authHandler.Login)
+
+	// Protected admin routes.
+	admin := api.Group(
+		"/admin",
+		middleware.Auth(jwtManager),
+		middleware.RequireAdmin(userRepository),
+	)
+
+	// Temporary endpoint for verifying admin authorization.
+	admin.Get("/access", func(c fiber.Ctx) error {
+		return c.JSON(fiber.Map{
+			"status":  "success",
+			"message": "Admin access granted",
+		})
+	})
 
 	// Health endpoints.
 	api.Get("/health", handler.HealthCheck)

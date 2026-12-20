@@ -10,6 +10,7 @@ import (
 	"github.com/ardhisparahita/epl-prediction-system/backend/internal/client"
 	"github.com/ardhisparahita/epl-prediction-system/backend/internal/repository"
 	"github.com/ardhisparahita/epl-prediction-system/backend/internal/routes"
+	"github.com/ardhisparahita/epl-prediction-system/backend/internal/security"
 	"github.com/ardhisparahita/epl-prediction-system/backend/internal/service"
 
 	"github.com/gofiber/fiber/v3"
@@ -51,6 +52,31 @@ func run() error {
 		)
 	}
 
+	// Initialize user repository.
+	userRepository, err := repository.NewUserRepository(db)
+	if err != nil {
+		return fmt.Errorf("initialize user repository: %w", err)
+	}
+
+	// Initialize JWT manager.
+	jwtManager, err := security.NewJWTManager(
+		cfg.JWTSecret,
+		cfg.JWTIssuer,
+		time.Duration(cfg.AccessTokenMinutes)*time.Minute,
+	)
+	if err != nil {
+		return fmt.Errorf("initialize JWT manager: %w", err)
+	}
+
+	// Initialize authentication service.
+	authService, err := service.NewAuthService(
+		userRepository,
+		jwtManager,
+	)
+	if err != nil {
+		return fmt.Errorf("initialize auth service: %w", err)
+	}
+
 	// Initialize Python ML Service client.
 	mlClient, err := client.NewMLClient(
 		cfg.MLServiceURL,
@@ -85,6 +111,9 @@ func run() error {
 		db,
 		predictionService,
 		matchService,
+		authService,
+		jwtManager,
+		userRepository,
 		mlClient,
 	)
 
