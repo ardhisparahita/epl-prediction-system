@@ -460,3 +460,73 @@ func TestFindMatchesRejectsInvalidArguments(t *testing.T) {
 		})
 	}
 }
+
+func TestImportMatchesSkipsDuplicates(t *testing.T) {
+	repo, tx := setupMatchRepositoryIntegrationTest(t)
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+
+	fixtureA := models.Match{
+		Date:     parseTestDate(t, "2026-08-15"),
+		HomeTeam: "ImportHome" + suffix,
+		AwayTeam: "ImportAwayA" + suffix,
+		FTHG:     2,
+		FTAG:     1,
+	}
+
+	fixtureB := models.Match{
+		Date:     parseTestDate(t, "2026-08-16"),
+		HomeTeam: "ImportHome" + suffix,
+		AwayTeam: "ImportAwayB" + suffix,
+		FTHG:     1,
+		FTAG:     0,
+	}
+
+	// The first fixture appears twice in the import input.
+	matches := []models.Match{
+		fixtureA,
+		fixtureA,
+		fixtureB,
+	}
+
+	inserted, err := repo.ImportMatches(
+		context.Background(),
+		matches,
+	)
+	if err != nil {
+		t.Fatalf("failed to import matches: %v", err)
+	}
+
+	if inserted != 2 {
+		t.Errorf("expected 2 inserted matches, got %d", inserted)
+	}
+
+	// Import the same fixtures again.
+	insertedAgain, err := repo.ImportMatches(
+		context.Background(),
+		matches,
+	)
+	if err != nil {
+		t.Fatalf("failed to re-import matches: %v", err)
+	}
+
+	if insertedAgain != 0 {
+		t.Errorf(
+			"expected 0 inserted matches on second import, got %d",
+			insertedAgain,
+		)
+	}
+
+	var count int64
+
+	if err := tx.Model(&models.Match{}).
+		Where("home_team = ?", fixtureA.HomeTeam).
+		Count(&count).
+		Error; err != nil {
+		t.Fatalf("failed to count imported matches: %v", err)
+	}
+
+	if count != 2 {
+		t.Errorf("expected 2 stored matches, got %d", count)
+	}
+}

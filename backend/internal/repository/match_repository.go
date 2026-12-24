@@ -9,6 +9,7 @@ import (
 
 	"github.com/ardhisparahita/epl-prediction-system/backend/internal/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // MatchRepository handles historical match queries.
@@ -21,6 +22,8 @@ type MatchFilters struct {
 	From *time.Time
 	To   *time.Time
 }
+
+const matchImportBatchSize = 500
 
 // NewMatchRepository creates a new match repository.
 func NewMatchRepository(db *gorm.DB) (*MatchRepository, error) {
@@ -161,4 +164,39 @@ func (r *MatchRepository) FindMatches(
 	}
 
 	return matches, total, nil
+}
+
+// ImportMatches inserts historical matches in batches.
+// Existing fixtures are skipped based on the unique fixture constraint.
+func (r *MatchRepository) ImportMatches(
+	ctx context.Context,
+	matches []models.Match,
+) (int64, error) {
+	if r == nil || r.db == nil {
+		return 0, errors.New("match repository is not initialized")
+	}
+
+	if len(matches) == 0 {
+		return 0, nil
+	}
+
+	result := r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{
+				{Name: "date"},
+				{Name: "home_team"},
+				{Name: "away_team"},
+			},
+			DoNothing: true,
+		}).
+		CreateInBatches(&matches, matchImportBatchSize)
+
+	if result.Error != nil {
+		return 0, fmt.Errorf(
+			"import historical matches: %w",
+			result.Error,
+		)
+	}
+
+	return result.RowsAffected, nil
 }

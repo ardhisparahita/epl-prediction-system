@@ -14,6 +14,7 @@ func SetupRoutes(
 	db *gorm.DB,
 	predictionService *service.PredictionService,
 	matchService *service.MatchService,
+	datasetImportService *service.DatasetImportService,
 	authService *service.AuthService,
 	jwtManager *security.JWTManager,
 	userRepository middleware.AdminUserRepository,
@@ -31,6 +32,10 @@ func SetupRoutes(
 		middleware.Auth(jwtManager),
 		middleware.RequireAdmin(userRepository),
 	)
+
+	// Dataset management endpoints.
+	datasetHandler := handler.NewDatasetHandler(datasetImportService)
+	admin.Post("/dataset/import", datasetHandler.ImportCSV)
 
 	// Temporary endpoint for verifying admin authorization.
 	admin.Get("/access", func(c fiber.Ctx) error {

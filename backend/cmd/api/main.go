@@ -52,6 +52,14 @@ func run() error {
 		)
 	}
 
+	// Initialize dataset import service.
+	datasetImportService, err := service.NewDatasetImportService(
+		matchRepository,
+	)
+	if err != nil {
+		return fmt.Errorf("initialize dataset import service: %w", err)
+	}
+
 	// Initialize user repository.
 	userRepository, err := repository.NewUserRepository(db)
 	if err != nil {
@@ -102,7 +110,8 @@ func run() error {
 
 	// Initialize Fiber application.
 	app := fiber.New(fiber.Config{
-		AppName: "EPL Prediction API",
+		AppName:   "EPL Prediction API",
+		BodyLimit: 11 * 1024 * 1024,
 	})
 
 	// Register application routes.
@@ -111,6 +120,7 @@ func run() error {
 		db,
 		predictionService,
 		matchService,
+		datasetImportService,
 		authService,
 		jwtManager,
 		userRepository,
