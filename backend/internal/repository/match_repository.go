@@ -23,6 +23,15 @@ type MatchFilters struct {
 	To   *time.Time
 }
 
+
+// DatasetStatistics contains summary information about stored matches.
+type DatasetStatistics struct {
+	TotalMatches   int64      `gorm:"column:total_matches"`
+	TotalTeams     int64      `gorm:"column:total_teams"`
+	FirstMatchDate *time.Time `gorm:"column:first_match_date"`
+	LastMatchDate  *time.Time `gorm:"column:last_match_date"`
+}
+
 const matchImportBatchSize = 500
 
 // NewMatchRepository creates a new match repository.
@@ -199,4 +208,47 @@ func (r *MatchRepository) ImportMatches(
 	}
 
 	return result.RowsAffected, nil
+}
+
+// GetDatasetStatistics retrieves summary statistics for historical matches.
+func (r *MatchRepository) GetDatasetStatistics(
+	ctx context.Context,
+) (DatasetStatistics, error) {
+	var statistics DatasetStatistics
+
+	if r == nil || r.db == nil {
+		return statistics, errors.New("match repository is not initialized")
+	}
+
+	const query = `
+        SELECT
+            COUNT(*) AS total_matches,
+            (
+                SELECT COUNT(*)
+                FROM (
+                    SELECT LOWER(BTRIM(home_team)) AS team
+                    FROM matches
+
+                    UNION
+
+                    SELECT LOWER(BTRIM(away_team)) AS team
+                    FROM matches
+                ) AS unique_teams
+            ) AS total_teams,
+            MIN(date) AS first_match_date,
+            MAX(date) AS last_match_date
+        FROM matches
+    `
+
+	if err := r.db.WithContext(ctx).
+		Raw(query).
+		Scan(&statistics).
+		Error; err != nil {
+		return statistics, fmt.Errorf(
+			"retrieve dataset statistics: %w",
+			err,
+		)
+	}
+
+	return statistics, nil
 }

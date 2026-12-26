@@ -19,6 +19,7 @@ func SetupRoutes(
 	jwtManager *security.JWTManager,
 	userRepository middleware.AdminUserRepository,
 	evaluationProvider handler.EvaluationProvider,
+	datasetStatisticsService *service.DatasetStatisticsService,
 ) {
 	api := app.Group("/api/v1")
 
@@ -36,6 +37,15 @@ func SetupRoutes(
 	// Dataset management endpoints.
 	datasetHandler := handler.NewDatasetHandler(datasetImportService)
 	admin.Post("/dataset/import", datasetHandler.ImportCSV)
+
+	datasetStatisticsHandler := handler.NewDatasetStatisticsHandler(
+		datasetStatisticsService,
+	)
+
+	admin.Get(
+		"/dataset/statistics",
+		datasetStatisticsHandler.GetStatistics,
+	)
 
 	// Temporary endpoint for verifying admin authorization.
 	admin.Get("/access", func(c fiber.Ctx) error {

@@ -1,1 +1,7 @@
 @import "tailwindcss";
+
+/* Hide native calendar icon */
+.date-input::-webkit-calendar-picker-indicator {
+  display: none;
+  -webkit-appearance: none;
+}

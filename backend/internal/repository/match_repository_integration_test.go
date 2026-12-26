@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -528,5 +529,117 @@ func TestImportMatchesSkipsDuplicates(t *testing.T) {
 
 	if count != 2 {
 		t.Errorf("expected 2 stored matches, got %d", count)
+	}
+}
+
+func TestGetDatasetStatistics(t *testing.T) {
+	repo, tx := setupMatchRepositoryIntegrationTest(t)
+
+	ctx := context.Background()
+
+	// Get baseline statistics before inserting test fixtures.
+	before, err := repo.GetDatasetStatistics(ctx)
+	if err != nil {
+		t.Fatalf("failed to get baseline statistics: %v", err)
+	}
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+
+	teamA := "DatasetStatsHome" + suffix
+	teamB := "DatasetStatsAway" + suffix
+	teamC := "DatasetStatsOther" + suffix
+
+	// Use the same team with different casing to verify
+	// case-insensitive unique team counting.
+	fixtures := []models.Match{
+		{
+			Date:     parseTestDate(t, "1900-01-10"),
+			HomeTeam: teamA,
+			AwayTeam: teamB,
+			FTHG:     2,
+			FTAG:     1,
+		},
+		{
+			Date:     parseTestDate(t, "2999-12-31"),
+			HomeTeam: "  " + strings.ToLower(teamA) + "  ",
+			AwayTeam: teamC,
+			FTHG:     1,
+			FTAG:     0,
+		},
+	}
+
+	if err := tx.Create(&fixtures).Error; err != nil {
+		t.Fatalf("failed to insert test fixtures: %v", err)
+	}
+
+	// Get statistics after inserting test fixtures.
+	after, err := repo.GetDatasetStatistics(ctx)
+	if err != nil {
+		t.Fatalf("failed to get updated statistics: %v", err)
+	}
+
+	// Verify total matches.
+	expectedMatches := before.TotalMatches + 2
+
+	if after.TotalMatches != expectedMatches {
+		t.Errorf(
+			"expected total matches %d, got %d",
+			expectedMatches,
+			after.TotalMatches,
+		)
+	}
+
+	// Three unique teams were added:
+	// teamA, teamB, and teamC.
+	// Different casing and surrounding spaces must not
+	// cause teamA to be counted twice.
+	expectedTeams := before.TotalTeams + 3
+
+	if after.TotalTeams != expectedTeams {
+		t.Errorf(
+			"expected total teams %d, got %d",
+			expectedTeams,
+			after.TotalTeams,
+		)
+	}
+
+	// Verify earliest match date.
+	expectedFirstDate := fixtures[0].Date
+
+	if before.FirstMatchDate != nil &&
+		before.FirstMatchDate.Before(expectedFirstDate) {
+		expectedFirstDate = *before.FirstMatchDate
+	}
+
+	if after.FirstMatchDate == nil {
+		t.Fatal("expected first match date, got nil")
+	}
+
+	if actual := after.FirstMatchDate.Format(time.DateOnly); actual != expectedFirstDate.Format(time.DateOnly) {
+		t.Errorf(
+			"expected first match date %s, got %s",
+			expectedFirstDate.Format(time.DateOnly),
+			actual,
+		)
+	}
+
+	// Verify latest match date.
+	expectedLastDate := fixtures[1].Date
+
+	if before.LastMatchDate != nil &&
+		before.LastMatchDate.After(expectedLastDate) {
+		expectedLastDate = *before.LastMatchDate
+	}
+
+	if after.LastMatchDate == nil {
+		t.Fatal("expected last match date, got nil")
+	}
+
+	if actual := after.LastMatchDate.Format(time.DateOnly); actual != expectedLastDate.Format(time.DateOnly) {
+		t.Errorf(
+			"expected last match date %s, got %s",
+			expectedLastDate.Format(time.DateOnly),
+			actual,
+		)
 	}
 }

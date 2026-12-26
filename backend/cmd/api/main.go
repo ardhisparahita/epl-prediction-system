@@ -60,6 +60,17 @@ func run() error {
 		return fmt.Errorf("initialize dataset import service: %w", err)
 	}
 
+	// Initialize dataset statistics service.
+	datasetStatisticsService, err := service.NewDatasetStatisticsService(
+		matchRepository,
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"initialize dataset statistics service: %w",
+			err,
+		)
+	}
+
 	// Initialize user repository.
 	userRepository, err := repository.NewUserRepository(db)
 	if err != nil {
@@ -125,6 +136,7 @@ func run() error {
 		jwtManager,
 		userRepository,
 		mlClient,
+		datasetStatisticsService,
 	)
 
 	log.Printf(

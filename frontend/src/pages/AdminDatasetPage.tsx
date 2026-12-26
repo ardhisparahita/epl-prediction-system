@@ -19,6 +19,8 @@ import {
   type DatasetImportSummary,
 } from "../services/datasetService";
 
+import DatasetOverview from "../components/admin/DatasetOverview";
+
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -117,6 +119,9 @@ export default function AdminDatasetPage() {
           Import historical match data into the EPL prediction database.
         </p>
       </div>
+
+{/* Dataset Overview and Match Records */}
+<DatasetOverview />
 
       {/* Upload section */}
       <section className="rounded-xl border border-slate-800 bg-slate-900 p-6">
