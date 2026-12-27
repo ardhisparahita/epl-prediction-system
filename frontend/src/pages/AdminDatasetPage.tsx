@@ -20,6 +20,7 @@ import {
 } from "../services/datasetService";
 
 import DatasetOverview from "../components/admin/DatasetOverview";
+import DatasetQualityReport from "../components/admin/DatasetQualityReport";
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -120,8 +121,10 @@ export default function AdminDatasetPage() {
         </p>
       </div>
 
-{/* Dataset Overview and Match Records */}
-<DatasetOverview />
+      {/* Dataset Overview and Match Records */}
+      <DatasetOverview />
+
+      <DatasetQualityReport />
 
       {/* Upload section */}
       <section className="rounded-xl border border-slate-800 bg-slate-900 p-6">

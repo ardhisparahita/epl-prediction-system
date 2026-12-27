@@ -71,6 +71,17 @@ func run() error {
 		)
 	}
 
+	// Initialize dataset quality service.
+	datasetQualityService, err := service.NewDatasetQualityService(
+		matchRepository,
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"initialize dataset quality service: %w",
+			err,
+		)
+	}
+
 	// Initialize user repository.
 	userRepository, err := repository.NewUserRepository(db)
 	if err != nil {
@@ -137,6 +148,7 @@ func run() error {
 		userRepository,
 		mlClient,
 		datasetStatisticsService,
+		datasetQualityService,
 	)
 
 	log.Printf(

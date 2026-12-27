@@ -643,3 +643,145 @@ func TestGetDatasetStatistics(t *testing.T) {
 		)
 	}
 }
+
+func TestGetDatasetQualityReport(t *testing.T) {
+	repo, tx := setupMatchRepositoryIntegrationTest(t)
+
+	ctx := context.Background()
+
+	// Get baseline report.
+	before, err := repo.GetDatasetQualityReport(ctx)
+	if err != nil {
+		t.Fatalf("failed to get baseline report: %v", err)
+	}
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+
+	hst := 3
+	ast := 2
+
+	fixtures := []models.Match{
+		{
+			Date:     parseTestDate(t, "2026-01-10"),
+			HomeTeam: " QualityHome" + suffix,
+			AwayTeam: "QualityAway" + suffix,
+			FTHG:     1,
+			FTAG:     0,
+			HST:      nil,
+			AST:      nil,
+		},
+		{
+			// Same normalized fixture, different casing and spaces.
+			Date:     parseTestDate(t, "2026-01-10"),
+			HomeTeam: "qualityhome" + suffix,
+			AwayTeam: "  QUALITYAWAY" + suffix,
+			FTHG:     2,
+			FTAG:     1,
+			HST:      &hst,
+			AST:      &ast,
+		},
+		{
+			// Empty home team.
+			Date:     parseTestDate(t, "2026-01-11"),
+			HomeTeam: "   ",
+			AwayTeam: "QualityOpponent" + suffix,
+			FTHG:     1,
+			FTAG:     0,
+			HST:      &hst,
+			AST:      &ast,
+		},
+		{
+			// Same team playing against itself.
+			Date:     parseTestDate(t, "2026-01-12"),
+			HomeTeam: "QualitySame" + suffix,
+			AwayTeam: "QualitySame" + suffix,
+			FTHG:     1,
+			FTAG:     1,
+			HST:      &hst,
+			AST:      &ast,
+		},
+	}
+
+	if err := tx.Create(&fixtures).Error; err != nil {
+		t.Fatalf("failed to insert test fixtures: %v", err)
+	}
+
+	after, err := repo.GetDatasetQualityReport(ctx)
+	if err != nil {
+		t.Fatalf("failed to get updated report: %v", err)
+	}
+
+	tests := []struct {
+		name     string
+		expected int64
+		actual   int64
+	}{
+		{
+			name:     "total matches",
+			expected: before.TotalMatches + 4,
+			actual:   after.TotalMatches,
+		},
+		{
+			name:     "missing HST",
+			expected: before.MissingHSTRecords + 1,
+			actual:   after.MissingHSTRecords,
+		},
+		{
+			name:     "missing AST",
+			expected: before.MissingASTRecords + 1,
+			actual:   after.MissingASTRecords,
+		},
+		{
+			name:     "incomplete shot records",
+			expected: before.IncompleteShotRecords + 1,
+			actual:   after.IncompleteShotRecords,
+		},
+		{
+			name:     "empty home team",
+			expected: before.EmptyHomeTeamNames + 1,
+			actual:   after.EmptyHomeTeamNames,
+		},
+		{
+			name:     "empty away team",
+			expected: before.EmptyAwayTeamNames,
+			actual:   after.EmptyAwayTeamNames,
+		},
+		{
+			name:     "same team fixtures",
+			expected: before.SameTeamFixtures + 1,
+			actual:   after.SameTeamFixtures,
+		},
+		{
+			name:     "team name variant groups",
+			expected: before.TeamNameVariantGroups + 2,
+			actual:   after.TeamNameVariantGroups,
+		},
+		{
+			name:     "team name variant names",
+			expected: before.TeamNameVariantNames + 4,
+			actual:   after.TeamNameVariantNames,
+		},
+		{
+			name:     "normalized duplicate groups",
+			expected: before.NormalizedDuplicateGroups + 1,
+			actual:   after.NormalizedDuplicateGroups,
+		},
+		{
+			name:     "normalized duplicate records",
+			expected: before.NormalizedDuplicateRecords + 2,
+			actual:   after.NormalizedDuplicateRecords,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.actual != tt.expected {
+				t.Errorf(
+					"expected %d, got %d",
+					tt.expected,
+					tt.actual,
+				)
+			}
+		})
+	}
+}

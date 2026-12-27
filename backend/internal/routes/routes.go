@@ -20,6 +20,7 @@ func SetupRoutes(
 	userRepository middleware.AdminUserRepository,
 	evaluationProvider handler.EvaluationProvider,
 	datasetStatisticsService *service.DatasetStatisticsService,
+	datasetQualityService *service.DatasetQualityService,
 ) {
 	api := app.Group("/api/v1")
 
@@ -46,6 +47,13 @@ func SetupRoutes(
 		"/dataset/statistics",
 		datasetStatisticsHandler.GetStatistics,
 	)
+
+	// Dataset quality endpoint.
+	datasetQualityHandler := handler.NewDatasetQualityHandler(
+		datasetQualityService,
+	)
+
+	admin.Get("/dataset/quality", datasetQualityHandler.GetReport)
 
 	// Temporary endpoint for verifying admin authorization.
 	admin.Get("/access", func(c fiber.Ctx) error {

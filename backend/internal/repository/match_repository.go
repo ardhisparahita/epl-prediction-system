@@ -23,7 +23,6 @@ type MatchFilters struct {
 	To   *time.Time
 }
 
-
 // DatasetStatistics contains summary information about stored matches.
 type DatasetStatistics struct {
 	TotalMatches   int64      `gorm:"column:total_matches"`
@@ -251,4 +250,131 @@ func (r *MatchRepository) GetDatasetStatistics(
 	}
 
 	return statistics, nil
+}
+
+// DatasetQualityReport contains data quality findings for stored matches.
+type DatasetQualityReport struct {
+	TotalMatches               int64 `gorm:"column:total_matches"`
+	MissingHSTRecords          int64 `gorm:"column:missing_hst_records"`
+	MissingASTRecords          int64 `gorm:"column:missing_ast_records"`
+	IncompleteShotRecords      int64 `gorm:"column:incomplete_shot_records"`
+	EmptyHomeTeamNames         int64 `gorm:"column:empty_home_team_names"`
+	EmptyAwayTeamNames         int64 `gorm:"column:empty_away_team_names"`
+	SameTeamFixtures           int64 `gorm:"column:same_team_fixtures"`
+	TeamNameVariantGroups      int64 `gorm:"column:team_name_variant_groups"`
+	TeamNameVariantNames       int64 `gorm:"column:team_name_variant_names"`
+	NormalizedDuplicateGroups  int64 `gorm:"column:normalized_duplicate_groups"`
+	NormalizedDuplicateRecords int64 `gorm:"column:normalized_duplicate_records"`
+}
+
+// GetDatasetQualityReport analyzes data quality in historical matches.
+func (r *MatchRepository) GetDatasetQualityReport(
+	ctx context.Context,
+) (DatasetQualityReport, error) {
+	var report DatasetQualityReport
+
+	if r == nil || r.db == nil {
+		return report, errors.New("match repository is not initialized")
+	}
+
+	const query = `
+        WITH team_names AS (
+            SELECT home_team AS team_name
+            FROM matches
+
+            UNION ALL
+
+            SELECT away_team AS team_name
+            FROM matches
+        ),
+        team_name_variants AS (
+            SELECT
+                LOWER(BTRIM(team_name)) AS normalized_name,
+                COUNT(DISTINCT team_name) AS variant_count
+            FROM team_names
+            WHERE BTRIM(team_name) <> ''
+            GROUP BY LOWER(BTRIM(team_name))
+            HAVING COUNT(DISTINCT team_name) > 1
+        ),
+        normalized_duplicate_fixtures AS (
+            SELECT
+                date,
+                LOWER(BTRIM(home_team)) AS home_team,
+                LOWER(BTRIM(away_team)) AS away_team,
+                COUNT(*) AS record_count
+            FROM matches
+            WHERE
+                BTRIM(home_team) <> ''
+                AND BTRIM(away_team) <> ''
+            GROUP BY
+                date,
+                LOWER(BTRIM(home_team)),
+                LOWER(BTRIM(away_team))
+            HAVING COUNT(*) > 1
+        )
+        SELECT
+            COUNT(*) AS total_matches,
+
+            COUNT(*) FILTER (
+                WHERE hst IS NULL
+            ) AS missing_hst_records,
+
+            COUNT(*) FILTER (
+                WHERE ast IS NULL
+            ) AS missing_ast_records,
+
+            COUNT(*) FILTER (
+                WHERE hst IS NULL OR ast IS NULL
+            ) AS incomplete_shot_records,
+
+            COUNT(*) FILTER (
+                WHERE BTRIM(home_team) = ''
+            ) AS empty_home_team_names,
+
+            COUNT(*) FILTER (
+                WHERE BTRIM(away_team) = ''
+            ) AS empty_away_team_names,
+
+            COUNT(*) FILTER (
+                WHERE
+                    BTRIM(home_team) <> ''
+                    AND BTRIM(away_team) <> ''
+                    AND LOWER(BTRIM(home_team)) = LOWER(BTRIM(away_team))
+            ) AS same_team_fixtures,
+
+            COALESCE(
+                (SELECT COUNT(*) FROM team_name_variants),
+                0
+            ) AS team_name_variant_groups,
+
+            COALESCE(
+                (SELECT SUM(variant_count) FROM team_name_variants),
+                0
+            ) AS team_name_variant_names,
+
+            COALESCE(
+                (SELECT COUNT(*) FROM normalized_duplicate_fixtures),
+                0
+            ) AS normalized_duplicate_groups,
+
+            COALESCE(
+                (SELECT SUM(record_count)
+                 FROM normalized_duplicate_fixtures),
+                0
+            ) AS normalized_duplicate_records
+
+        FROM matches
+    `
+
+	if err := r.db.WithContext(ctx).
+		Raw(query).
+		Scan(&report).
+		Error; err != nil {
+		return report, fmt.Errorf(
+			"retrieve dataset quality report: %w",
+			err,
+		)
+	}
+
+	return report, nil
 }
