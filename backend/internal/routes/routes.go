@@ -14,7 +14,8 @@ func SetupRoutes(
 	db *gorm.DB,
 	predictionService *service.PredictionService,
 	matchService *service.MatchService,
-	datasetImportService *service.DatasetImportService,
+	datasetImportAuditService *service.DatasetImportAuditService,
+	datasetImportHistoryService *service.DatasetImportHistoryService,
 	authService *service.AuthService,
 	jwtManager *security.JWTManager,
 	userRepository middleware.AdminUserRepository,
@@ -36,8 +37,18 @@ func SetupRoutes(
 	)
 
 	// Dataset management endpoints.
-	datasetHandler := handler.NewDatasetHandler(datasetImportService)
+	datasetHandler := handler.NewDatasetHandler(datasetImportAuditService)
 	admin.Post("/dataset/import", datasetHandler.ImportCSV)
+
+	// Dataset import history endpoint.
+	datasetImportHistoryHandler := handler.NewDatasetImportHistoryHandler(
+		datasetImportHistoryService,
+	)
+
+	admin.Get(
+		"/dataset/import-history",
+		datasetImportHistoryHandler.GetHistory,
+	)
 
 	datasetStatisticsHandler := handler.NewDatasetStatisticsHandler(
 		datasetStatisticsService,

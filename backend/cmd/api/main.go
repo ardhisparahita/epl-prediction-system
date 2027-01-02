@@ -60,6 +60,29 @@ func run() error {
 		return fmt.Errorf("initialize dataset import service: %w", err)
 	}
 
+	// Initialize dataset import log repository.
+	datasetImportLogRepository, err := repository.NewDatasetImportLogRepository(db)
+	if err != nil {
+		return fmt.Errorf("initialize dataset import log repository: %w", err)
+	}
+
+	// Initialize dataset import audit service.
+	datasetImportAuditService, err := service.NewDatasetImportAuditService(
+		datasetImportService,
+		datasetImportLogRepository,
+	)
+	if err != nil {
+		return fmt.Errorf("initialize dataset import audit service: %w", err)
+	}
+
+	// Initialize dataset import history service.
+	datasetImportHistoryService, err := service.NewDatasetImportHistoryService(
+		datasetImportLogRepository,
+	)
+	if err != nil {
+		return fmt.Errorf("initialize dataset import history service: %w", err)
+	}
+
 	// Initialize dataset statistics service.
 	datasetStatisticsService, err := service.NewDatasetStatisticsService(
 		matchRepository,
@@ -142,7 +165,8 @@ func run() error {
 		db,
 		predictionService,
 		matchService,
-		datasetImportService,
+		datasetImportAuditService,
+		datasetImportHistoryService,
 		authService,
 		jwtManager,
 		userRepository,

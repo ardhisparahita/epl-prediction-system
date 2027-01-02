@@ -8,28 +8,32 @@ import (
 	"strings"
 
 	"github.com/ardhisparahita/epl-prediction-system/backend/internal/dto"
+	"github.com/ardhisparahita/epl-prediction-system/backend/internal/middleware"
 	"github.com/ardhisparahita/epl-prediction-system/backend/internal/service"
 	"github.com/gofiber/fiber/v3"
 )
 
 const MaxDatasetFileSize int64 = 10 * 1024 * 1024
 
-// DatasetImporter defines the dataset import operation.
-type DatasetImporter interface {
+// DatasetImportAuditor defines the audited CSV import operation.
+type DatasetImportAuditor interface {
 	ImportCSV(
 		ctx context.Context,
+		adminID uint64,
+		fileName string,
+		fileSizeBytes int64,
 		input io.Reader,
 	) (service.DatasetImportSummary, error)
 }
 
 // DatasetHandler handles administrator dataset operations.
 type DatasetHandler struct {
-	importService DatasetImporter
+	importService DatasetImportAuditor
 }
 
 // NewDatasetHandler creates a new dataset handler.
 func NewDatasetHandler(
-	importService DatasetImporter,
+	importService DatasetImportAuditor,
 ) *DatasetHandler {
 	return &DatasetHandler{
 		importService: importService,
@@ -89,7 +93,21 @@ func (h *DatasetHandler) ImportCSV(c fiber.Ctx) error {
 	}
 	defer uploadedFile.Close()
 
-	summary, err := h.importService.ImportCSV(c, uploadedFile)
+	adminID, ok := middleware.AuthenticatedUserID(c)
+	if !ok {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+			"status":  "error",
+			"message": "Authenticated administrator is required",
+		})
+	}
+
+	summary, err := h.importService.ImportCSV(
+		c,
+		adminID,
+		fileHeader.Filename,
+		fileHeader.Size,
+		uploadedFile,
+	)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidMatchCSV) {
 			return c.Status(fiber.StatusUnprocessableEntity).JSON(

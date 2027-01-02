@@ -140,3 +140,16 @@ func RequireAdmin(userRepository AdminUserRepository) fiber.Handler {
 		return c.Next()
 	}
 }
+
+// AuthenticatedUserID returns the authenticated user ID from JWT claims.
+func AuthenticatedUserID(c fiber.Ctx) (uint64, bool) {
+	claims, ok := c.Locals(
+		authClaimsLocalKey,
+	).(*security.AccessTokenClaims)
+
+	if !ok || claims == nil || claims.UserID == 0 {
+		return 0, false
+	}
+
+	return claims.UserID, true
+}

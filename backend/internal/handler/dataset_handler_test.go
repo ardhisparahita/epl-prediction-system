@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ardhisparahita/epl-prediction-system/backend/internal/security"
 	"github.com/ardhisparahita/epl-prediction-system/backend/internal/service"
 	"github.com/gofiber/fiber/v3"
 )
@@ -21,13 +22,24 @@ type mockDatasetImporter struct {
 	err     error
 	calls   int
 	input   string
+
+	adminID       uint64
+	fileName      string
+	fileSizeBytes int64
 }
 
 func (m *mockDatasetImporter) ImportCSV(
 	ctx context.Context,
+	adminID uint64,
+	fileName string,
+	fileSizeBytes int64,
 	input io.Reader,
 ) (service.DatasetImportSummary, error) {
 	m.calls++
+
+	m.adminID = adminID
+	m.fileName = fileName
+	m.fileSizeBytes = fileSizeBytes
 
 	content, err := io.ReadAll(input)
 	if err != nil {
@@ -43,14 +55,25 @@ const validDatasetTestCSV = `Date,HomeTeam,AwayTeam,FTHG,FTAG,HST,AST
 2026-08-15,Arsenal,Chelsea,2,1,6,4
 `
 
-func newDatasetTestApp(importer DatasetImporter) *fiber.App {
+func newDatasetTestApp(importer DatasetImportAuditor) *fiber.App {
 	app := fiber.New(fiber.Config{
 		BodyLimit: int(MaxDatasetFileSize + 1024*1024),
 	})
 
 	handler := NewDatasetHandler(importer)
 
-	app.Post("/api/v1/admin/dataset/import", handler.ImportCSV)
+	// Simulate authenticated administrator claims from JWT middleware.
+	app.Post(
+		"/api/v1/admin/dataset/import",
+		func(c fiber.Ctx) error {
+			c.Locals("auth_claims", &security.AccessTokenClaims{
+				UserID: 42,
+			})
+
+			return c.Next()
+		},
+		handler.ImportCSV,
+	)
 
 	return app
 }
@@ -150,6 +173,28 @@ func TestDatasetHandlerImportSuccess(t *testing.T) {
 	if mockService.calls != 1 {
 		t.Errorf("expected service to be called once, got %d",
 			mockService.calls)
+	}
+
+	if mockService.adminID != 42 {
+		t.Errorf(
+			"expected admin ID 42, got %d",
+			mockService.adminID,
+		)
+	}
+
+	if mockService.fileName != "historical_matches.csv" {
+		t.Errorf(
+			"expected historical_matches.csv, got %s",
+			mockService.fileName,
+		)
+	}
+
+	if mockService.fileSizeBytes != int64(len(validDatasetTestCSV)) {
+		t.Errorf(
+			"expected file size %d, got %d",
+			len(validDatasetTestCSV),
+			mockService.fileSizeBytes,
+		)
 	}
 
 	if mockService.input != validDatasetTestCSV {
@@ -350,5 +395,50 @@ func TestDatasetHandlerServiceNotInitialized(t *testing.T) {
 
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("expected HTTP 503, got %d", resp.StatusCode)
+	}
+}
+
+func TestDatasetHandlerRequiresAuthenticatedAdmin(t *testing.T) {
+	mockService := &mockDatasetImporter{}
+
+	app := fiber.New()
+
+	handler := NewDatasetHandler(mockService)
+
+	// Deliberately register without authentication claims.
+	app.Post(
+		"/api/v1/admin/dataset/import",
+		handler.ImportCSV,
+	)
+
+	body, contentType := createDatasetMultipart(
+		t,
+		"historical_matches.csv",
+		validDatasetTestCSV,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/admin/dataset/import",
+		body,
+	)
+
+	req.Header.Set("Content-Type", contentType)
+
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected HTTP 401, got %d",
+			resp.StatusCode,
+		)
+	}
+
+	if mockService.calls != 0 {
+		t.Error("import service must not be called without authenticated admin")
 	}
 }
